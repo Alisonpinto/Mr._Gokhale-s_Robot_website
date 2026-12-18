@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#14233e">
+  <title>OmArm Zero Wireless Controller</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">⌁</div>
+        <div><strong>Robotic Arm</strong><span>6-DOF Controller</span></div>
+      </div>
+      <nav class="nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="control"><span>☷</span> Control</button>
+        <button class="nav-item" data-view="positions"><span>▣</span> Positions</button>
+        <button class="nav-item" data-view="automation"><span>▷</span> Automation</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="connection-card">
+          <span class="status-dot" id="sideDot"></span>
+          <div><b id="sideConnection">Disconnected</b><small id="sideIp">Set ESP32 IP in Settings</small></div>
+        </div>
+        <button class="btn btn-outline btn-small full" id="settingsBtn">⚙ Settings</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>6-DOF Robotic Arm Controller</h1>
+          <p>ESP32 <i>·</i> PCA9685 <i>·</i> 6 Servo Motors</p>
+        </div>
+        <div class="top-actions">
+          <div class="connection-pill" id="connectionPill"><span class="status-dot"></span><span id="connectionText">Not connected</span></div>
+          <select id="transportSelect" aria-label="Connection type"><option value="wifi">Wi-Fi</option><option value="bt">Bluetooth (SPP)</option></select>
+          <button class="btn btn-primary" id="connectBtn">Connect</button>
+          <button class="btn btn-soft" id="topSettingsBtn">Settings</button>
+        </div>
+      </header>
+
+      <div class="tabbar">
+        <button class="tab active" data-view="control">Control</button>
+        <button class="tab" data-view="positions">Positions</button>
+        <button class="tab" data-view="automation">Automation</button>
+      </div>
+
+      <section class="view active" id="view-control">
+        <div class="control-grid">
+          <article class="panel arm-panel">
+            <div class="panel-heading"><div><h2>Robotic Arm</h2><p>Joint reference · J1–J6</p></div><span class="live-tag">TEST VALUES</span></div>
+            <div class="arm-image-wrap">
+              <img src="assets/robotic-arm.webp" alt="Reference image of the six degree of freedom robotic arm">
+              <div class="image-caption">Arm reference image</div>
+            </div>
+            <div class="joint-key">
+              <span><b>J1</b> Base</span><span><b>J2</b> Shoulder</span><span><b>J3</b> Elbow</span>
+              <span><b>J4</b> Wrist 1</span><span><b>J5</b> Wrist 2</span><span><b>J6</b> Gripper</span>
+            </div>
+          </article>
+
+          <article class="panel motors-panel">
+            <div class="panel-heading"><div><h2>Manual Control</h2><p>Unloaded bench test · one servo at a time</p></div><span class="mode-badge" id="modeBadge">LOCAL</span></div>
+            <div id="motorList" class="motor-list"></div>
+            <div class="control-actions">
+              <button class="btn btn-soft" id="homeBtn">⌂ Home</button>
+              <button class="btn btn-soft" id="resetBtn">↻ Reset</button>
+              <button class="btn btn-danger" id="estopBtn">■ Emergency Stop</button>
+            </div>
+            <p class="hint" id="controlHint">Connect to the ESP32 to move the physical arm. Local preview does not move motors.</p>
+          </article>
+        </div>
+        <div class="bottom-grid">
+          <article class="panel mini-panel"><span class="mini-icon">◉</span><div><h3>Arm status</h3><strong id="armStatus">Not connected</strong><small id="armStatusSub">Connect to begin controlling</small></div></article>
+          <article class="panel mini-panel"><span class="mini-icon">⌁</span><div><h3>Servo channels</h3><strong>0 · 1 · 3 · 7 · 8 · 15</strong><small>PCA9685 output mapping</small></div></article>
+          <article class="panel mini-panel"><span class="mini-icon">⚡</span><div><h3>Control link</h3><strong id="linkStatus">Disconnected</strong><small>Wi-Fi or Bluetooth Classic</small></div></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-positions">
+        <article class="panel page-panel">
+          <div class="panel-heading"><div><h2>Saved Positions</h2><p>Save nominal test values for local preview.</p></div></div>
+          <div class="save-row"><input id="positionName" type="text" maxlength="32" placeholder="Position name (e.g. Pick object)"><button class="btn btn-primary" id="savePositionBtn">＋ Save current position</button></div>
+          <div id="positionsList" class="saved-list"></div>
+          <p class="hint">Positions are stored in this browser using local storage.</p>
+        </article>
+      </section>
+
+      <section class="view" id="view-automation">
+        <article class="panel page-panel">
+          <div class="panel-heading"><div><h2>Simple Sequence</h2><p>Local preview only until calibration.</p></div><span class="mode-badge">SEQUENTIAL</span></div>
+          <div class="sequence-help">Save at least two positions in the Positions tab, then select the ones you want to run.</div>
+          <div id="sequenceList" class="sequence-list"></div>
+          <div class="automation-actions">
+            <label class="field-label">Delay between positions <select id="sequenceDelay"><option value="500">0.5 seconds</option><option value="1000" selected>1 second</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option></select></label>
+            <button class="btn btn-primary" id="runSequenceBtn">▷ Run sequence</button>
+            <button class="btn btn-soft" id="stopSequenceBtn" disabled>Stop sequence</button>
+          </div>
+          <p class="hint" id="sequenceStatus">Sequence is idle. Physical automation is disabled in bench firmware.</p>
+        </article>
+      </section>
+      <footer>Robotic Arm Controller <span>·</span> Browser-based control interface</footer>
+    </main>
+  </div>
+
+  <dialog id="settingsDialog" class="settings-dialog">
+    <form method="dialog" id="settingsForm">
+      <div class="dialog-head"><div><h2>Connection settings</h2><p>Wi-Fi settings; Bluetooth does not use an IP address.</p></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+      <label class="field-label" for="espIp">ESP32 IP address</label>
+      <input id="espIp" type="text" placeholder="192.168.4.1" value="192.168.4.1">
+      <label class="field-label" for="wsPort">WebSocket port</label>
+      <input id="wsPort" type="number" min="1" max="65535" value="81">
+      <div class="dialog-note">Wi-Fi: join the ESP32 hotspot or the same router. Bluetooth: pair OmArmZero in Windows, then choose Bluetooth (SPP) and Connect.</div>
+      <div class="dialog-actions"><button class="btn btn-soft" value="cancel">Cancel</button><button class="btn btn-primary" id="saveSettingsBtn" value="save">Save settings</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="js/app.js"></script>
+</body>
+</html>
