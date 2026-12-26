@@ -17,11 +17,22 @@
   let positions=[];
   let mode=localStorage.getItem("omarm_mode")==="simulation"?"simulation":"hardware";
   let rosUrl=localStorage.getItem("omarm_rosbridge_url")||"ws://localhost:9090";
-  let rosTopic=localStorage.getItem("omarm_ros_topic")||"/joint_commands";
-  let rosSock=null, rosConnected=false, rosAdvertised=false;
+  let rosSock=null, rosConnected=false, rosAdvertised=false, rosSubscribed=false;
+  let simJointStates=joints.map(()=>90);
   const isSim=()=>mode==="simulation";
-  const rosJointNames=joints.map(j=>"joint"+j.id);
-  const degToRad=deg=>Number(((normalize(deg)-90)*Math.PI/180).toFixed(4));
+  const rosJointNames=["joint_1","joint_2","joint_3","joint_4","joint_5","joint_6"];
+  const simLimits=[
+    {min:0,max:180},
+    {min:0,max:180},
+    {min:0,max:155},
+    {min:0,max:180},
+    {min:0,max:180},
+    {min:90,max:175.94}
+  ];
+  const clampSimAngle=(i,v)=>{const lim=simLimits[i]||{min:0,max:180};return Math.max(lim.min,Math.min(lim.max,Number(v)||lim.min));};
+  const rosJointTopics=joints.map(j=>`/joint${j.id}_cmd`);
+  const degToRad=deg=>Number(((Number(deg)-90)*Math.PI/180).toFixed(4));
+  const radToDeg=rad=>normalize(Math.round((Number(rad)||0)*180/Math.PI+90));
   try { const saved=JSON.parse(localStorage.getItem("omarm_bench_positions")||"[]");
     if(Array.isArray(saved)) positions=saved.filter(p=>p&&typeof p.name==="string"&&Array.isArray(p.angles)&&p.angles.length===6);
   } catch {}
@@ -36,8 +47,8 @@
       el.oninput=()=>{const i=Number(el.dataset.joint);angles[i]=Number(el.value);$("angle"+i).textContent=angles[i];};
       el.onchange=()=>{const i=Number(el.dataset.joint);
         if(isSim()){
-          if(!rosConnected){notify("Local preview only. Connect to ROS 2 / Gazebo.");return;}
-          sendRosJointCommand(angles);
+          if(!rosConnected||!rosAdvertised){notify("Local preview only. Connect to ROS 2 / Gazebo.");return;}
+          sendRosSingleJoint(i,angles[i]);
           return;
         }
         if(!link){notify("Local preview only.");return;}
@@ -65,11 +76,19 @@
     $("sideIp").textContent=sim?rosUrl:(link==="bt"?"OmArmZero":wsUrl());
     $("connectBtn").textContent=online||connecting?"Disconnect":"Connect";
     $("armStatus").textContent=sim?(online?"Gazebo Simulation Active":"Not connected"):(!online?"Not connected":!ready?"Waiting for PCA9685 status":stopped?"Stop latched":armed?"Armed · bench only":"Disarmed");
-    $("armStatusSub").textContent=sim?"ROS 2 rosbridge JointState commands":"Nominal test values, not measured positions";
+    $("armStatusSub").textContent=sim?(online?"Live /joint_states: "+simJointStates.map((a,i)=>`J${i+1}:${a}°`).join(" "):"ROS 2 rosbridge Float64 joint commands"):"Nominal test values, not measured positions";
     $("linkStatus").textContent=online?label+" active":"Disconnected";
     $("modeBadge").textContent=sim?(online?"GAZEBO":"SIM"):(online?"BENCH":"LOCAL");
     $("controlHint").textContent=sim?(online?"Connected to ROS 2 / Gazebo. Sliders publish JointState commands.":"Connect to rosbridge WebSocket to control the simulated arm in Gazebo."):(online?(armed?"Each slider sends a 600 ms pulse; no position feedback.":"Check servo power and wiring, then type ARM in USB Serial Monitor."):"Local preview. Connect to test one unloaded servo at a time.");
     $("homeBtn").disabled=sim?false:online; $("resetBtn").disabled=sim?false:online;
+    $("simGripperActions").style.display=sim?"grid":"none";
+    $("gripperOpenBtn").disabled=!online; $("gripperCloseBtn").disabled=!online;
+    joints.forEach((j,i)=>{
+      const el=document.querySelector(`[data-joint="${i}"]`);
+      if(!el)return;
+      if(sim){el.min=simLimits[i].min;el.max=simLimits[i].max;el.step=i===5?"0.01":"1";}
+      else{el.min=0;el.max=180;el.step="1";}
+    });
   }
   function receive(line){
     let msg;try{msg=JSON.parse(line);}catch{return;}
@@ -93,34 +112,54 @@
       .catch(()=>{if(g===generation){notify("Bluetooth send failed.");disconnect();}});
     return true;
   }
-  function sendRosJointCommand(targetAngles){
-    if(!rosConnected||rosSock?.readyState!==WebSocket.OPEN){notify("Connect to ROS 2 / Gazebo first.");return false;}
-    const msg={
-      op:"publish",
-      topic:rosTopic,
-      msg:{
-        header:{stamp:{sec:Math.floor(Date.now()/1000),nanosec:(Date.now()%1000)*1e6},frame_id:""},
-        name:rosJointNames,
-        position:targetAngles.map(degToRad),
-        velocity:[],
-        effort:[]
-      }
-    };
+  function sendRosSingleJoint(index,angle){
+    if(!rosConnected||!rosAdvertised||rosSock?.readyState!==WebSocket.OPEN){notify("ROS 2 / Gazebo not ready.");return false;}
+    if(!Number.isInteger(index)||index<0||index>=rosJointTopics.length||!Number.isFinite(Number(angle))){
+      notify("Invalid joint value.");return false;
+    }
+    const clamped=clampSimAngle(index,angle);
+    const msg={op:"publish",topic:rosJointTopics[index],msg:{data:degToRad(clamped)}};
     try{rosSock.send(JSON.stringify(msg));return true;}
     catch{notify("ROS 2 rosbridge send failed.");return false;}
+  }
+  function sendRosJointCommand(targetAngles){
+    if(!rosConnected||!rosAdvertised||rosSock?.readyState!==WebSocket.OPEN){notify("Connect to ROS 2 / Gazebo first.");return false;}
+    if(!Array.isArray(targetAngles)||targetAngles.length!==6||targetAngles.some(a=>!Number.isFinite(Number(a)))){
+      notify("Invalid joint values.");return false;
+    }
+    return targetAngles.every((angle,i)=>sendRosSingleJoint(i,angle));
+  }
+  function handleRosMessage(raw){
+    let data;try{data=JSON.parse(raw);}catch{return;}
+    if(data.op==="publish"&&data.topic==="/joint_states"&&data.msg&&Array.isArray(data.msg.name)&&Array.isArray(data.msg.position)){
+      data.msg.name.forEach((name,idx)=>{
+        const jIdx=rosJointNames.indexOf(name);
+        if(jIdx!==-1&&Number.isFinite(data.msg.position[idx])){
+          simJointStates[jIdx]=radToDeg(data.msg.position[idx]);
+        }
+      });
+      if(isSim()&&rosConnected){
+        $("armStatusSub").textContent="Live /joint_states: "+simJointStates.map((a,i)=>`J${i+1}:${a}°`).join(" ");
+      }
+    } else if(data.op==="status"&&data.level==="error"){
+      notify(data.msg||"ROS 2 controller error.");
+    }
   }
   function rosDisconnect(){
     const s=rosSock;
     rosSock=null;rosConnected=false;
     if(s){
-      if(rosAdvertised&&s.readyState===WebSocket.OPEN){
-        try{s.send(JSON.stringify({op:"unadvertise",topic:rosTopic}));}catch{}
+      if(s.readyState===WebSocket.OPEN){
+        if(rosAdvertised){
+          rosJointTopics.forEach(t=>{try{s.send(JSON.stringify({op:"unadvertise",topic:t}));}catch{}});
+        }
+        if(rosSubscribed){try{s.send(JSON.stringify({op:"unsubscribe",topic:"/joint_states"}));}catch{}}
       }
-      rosAdvertised=false;
+      rosAdvertised=false;rosSubscribed=false;
       s.onopen=s.onmessage=s.onclose=s.onerror=null;
       try{s.close();}catch{}
     }
-    rosAdvertised=false;
+    rosAdvertised=false;rosSubscribed=false;
   }
   function rosConnect(g){
     try{
@@ -129,12 +168,15 @@
         if(g!==generation)return;
         rosConnected=true;connecting=false;
         try{
-          s.send(JSON.stringify({op:"advertise",topic:rosTopic,type:"sensor_msgs/msg/JointState"}));
+          rosJointTopics.forEach(t=>s.send(JSON.stringify({op:"advertise",topic:t,type:"std_msgs/msg/Float64"})));
           rosAdvertised=true;
-        }catch{rosAdvertised=false;}
+          s.send(JSON.stringify({op:"subscribe",topic:"/joint_states",type:"sensor_msgs/msg/JointState"}));
+          rosSubscribed=true;
+        }catch{rosAdvertised=false;rosSubscribed=false;notify("Failed to advertise ROS 2 joint topics.");}
         renderConnection();
         notify("Connected to ROS 2 / Gazebo.");
       };
+      s.onmessage=e=>{if(g===generation)handleRosMessage(e.data);};
       s.onerror=()=>{if(g===generation)notify("ROS 2 rosbridge connection failed. Check URL and rosbridge_server.");};
       s.onclose=()=>{if(g===generation)disconnect();};
       setTimeout(()=>{if(g===generation&&connecting){notify("ROS 2 connection timed out.");disconnect();}},10000);
@@ -206,22 +248,29 @@
     renderConnection();
   };
   $("connectBtn").onclick=()=>{sequenceStop=true;connect();};
-  function settings(){$("espIp").value=ip;$("wsPort").value=port;$("rosbridgeUrl").value=rosUrl;$("rosTopic").value=rosTopic;$("settingsDialog").showModal();}
+  function settings(){$("espIp").value=ip;$("wsPort").value=port;$("rosbridgeUrl").value=rosUrl;$("settingsDialog").showModal();}
   $("settingsBtn").onclick=settings;$("topSettingsBtn").onclick=settings;
   $("saveSettingsBtn").onclick=e=>{
-    const h=$("espIp").value.trim(),p=$("wsPort").value.trim(),rUrl=$("rosbridgeUrl").value.trim(),rTopic=$("rosTopic").value.trim();
+    const h=$("espIp").value.trim(),p=$("wsPort").value.trim(),rUrl=$("rosbridgeUrl").value.trim();
     if(!/^[a-zA-Z0-9.-]+$/.test(h)||!/^\d+$/.test(p)||Number(p)<1||Number(p)>65535){e.preventDefault();notify("Enter a valid ESP32 host and port.");return;}
     if(!/^wss?:\/\/[^\s]+$/.test(rUrl)){e.preventDefault();notify("Enter a valid rosbridge WebSocket URL (ws:// or wss://).");return;}
-    if(!/^\/[^\s]*$/.test(rTopic)){e.preventDefault();notify("Enter a valid ROS 2 topic starting with /.");return;}
-    ip=h;port=p;rosUrl=rUrl;rosTopic=rTopic;
+    ip=h;port=p;rosUrl=rUrl;
     localStorage.setItem("omarm_ip",ip);localStorage.setItem("omarm_port",port);
-    localStorage.setItem("omarm_rosbridge_url",rosUrl);localStorage.setItem("omarm_ros_topic",rosTopic);
+    localStorage.setItem("omarm_rosbridge_url",rosUrl);
     if(link||rosConnected||connecting)disconnect();renderConnection();
   };
   $("savePositionBtn").onclick=()=>{const n=$("positionName").value.trim();if(!n){notify("Enter a name.");return;}positions.push({name:n.slice(0,32),angles:[...angles]});store();$("positionName").value="";renderPositions();notify("Nominal values saved.");};
   $("homeBtn").onclick=$("resetBtn").onclick=()=>{
     if(isSim()){const home=joints.map(()=>90);updateAngles(home);if(rosConnected)sendRosJointCommand(home);return;}
     if(!link)updateAngles(joints.map(()=>90));
+  };
+  $("gripperOpenBtn").onclick=()=>{
+    if(!isSim()||!rosConnected||!rosAdvertised)return;
+    angles[5]=175.94;updateAngles(angles);sendRosSingleJoint(5,angles[5]);
+  };
+  $("gripperCloseBtn").onclick=()=>{
+    if(!isSim()||!rosConnected||!rosAdvertised)return;
+    angles[5]=90;updateAngles(angles);sendRosSingleJoint(5,angles[5]);
   };
   $("estopBtn").onclick=()=>{
     sequenceStop=true;
