@@ -36,6 +36,7 @@
         </div>
         <div class="top-actions">
           <div class="connection-pill" id="connectionPill"><span class="status-dot"></span><span id="connectionText">Not connected</span></div>
+          <select id="modeSelect" aria-label="Control mode"><option value="hardware">Hardware (ESP32)</option><option value="simulation">Simulation (Gazebo)</option></select>
           <select id="transportSelect" aria-label="Connection type"><option value="wifi">Wi-Fi</option><option value="bt">Bluetooth (SPP)</option></select>
           <button class="btn btn-primary" id="connectBtn">Connect</button>
           <button class="btn btn-soft" id="topSettingsBtn">Settings</button>
@@ -108,12 +109,16 @@
 
   <dialog id="settingsDialog" class="settings-dialog">
     <form method="dialog" id="settingsForm">
-      <div class="dialog-head"><div><h2>Connection settings</h2><p>Wi-Fi settings; Bluetooth does not use an IP address.</p></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+      <div class="dialog-head"><div><h2>Connection settings</h2><p>Hardware (Wi-Fi) and Simulation (ROS 2 rosbridge) settings.</p></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
       <label class="field-label" for="espIp">ESP32 IP address</label>
       <input id="espIp" type="text" placeholder="192.168.4.1" value="192.168.4.1">
-      <label class="field-label" for="wsPort">WebSocket port</label>
+      <label class="field-label" for="wsPort">ESP32 WebSocket port</label>
       <input id="wsPort" type="number" min="1" max="65535" value="81">
-      <div class="dialog-note">Wi-Fi: join the ESP32 hotspot or the same router. Bluetooth: pair OmArmZero in Windows, then choose Bluetooth (SPP) and Connect.</div>
+      <label class="field-label" for="rosbridgeUrl">ROS 2 rosbridge WebSocket URL</label>
+      <input id="rosbridgeUrl" type="text" placeholder="ws://localhost:9090" value="ws://localhost:9090">
+      <label class="field-label" for="rosTopic">ROS 2 JointState topic</label>
+      <input id="rosTopic" type="text" placeholder="/joint_commands" value="/joint_commands">
+      <div class="dialog-note">Hardware: join ESP32 Wi-Fi or pair OmArmZero via Bluetooth. Simulation: run <code>rosbridge_server</code> on port 9090 and launch Gazebo.</div>
       <div class="dialog-actions"><button class="btn btn-soft" value="cancel">Cancel</button><button class="btn btn-primary" id="saveSettingsBtn" value="save">Save settings</button></div>
     </form>
   </dialog>
