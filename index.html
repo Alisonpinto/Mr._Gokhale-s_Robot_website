@@ -71,6 +71,10 @@
               <button class="btn btn-soft" id="resetBtn">↻ Reset</button>
               <button class="btn btn-danger" id="estopBtn">■ Emergency Stop</button>
             </div>
+            <div class="control-actions" id="simGripperActions" style="display:none;margin-top:8px;grid-template-columns:1fr 1fr;">
+              <button class="btn btn-soft" id="gripperOpenBtn">👐 Open Gripper</button>
+              <button class="btn btn-soft" id="gripperCloseBtn">✊ Close Gripper</button>
+            </div>
             <p class="hint" id="controlHint">Connect to the ESP32 to move the physical arm. Local preview does not move motors.</p>
           </article>
         </div>
@@ -116,8 +120,6 @@
       <input id="wsPort" type="number" min="1" max="65535" value="81">
       <label class="field-label" for="rosbridgeUrl">ROS 2 rosbridge WebSocket URL</label>
       <input id="rosbridgeUrl" type="text" placeholder="ws://localhost:9090" value="ws://localhost:9090">
-      <label class="field-label" for="rosTopic">ROS 2 JointState topic</label>
-      <input id="rosTopic" type="text" placeholder="/joint_commands" value="/joint_commands">
       <div class="dialog-note">Hardware: join ESP32 Wi-Fi or pair OmArmZero via Bluetooth. Simulation: run <code>rosbridge_server</code> on port 9090 and launch Gazebo.</div>
       <div class="dialog-actions"><button class="btn btn-soft" value="cancel">Cancel</button><button class="btn btn-primary" id="saveSettingsBtn" value="save">Save settings</button></div>
     </form>
